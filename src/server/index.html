@@ -41,6 +41,7 @@
   <div class="dlg-head"><h2 data-i18n="addTitle">Add an account</h2><button class="dlg-close" id="addClose" title="Esc">×</button></div>
   <div class="tabs">
     <button class="btn small on" data-tab="qr" data-i18n="tabQr">QR image</button>
+    <button class="btn small" data-tab="camera" data-i18n="tabCam">Camera</button>
     <button class="btn small" data-tab="uri" data-i18n="tabUri">URI</button>
     <button class="btn small" data-tab="manual" data-i18n="tabManual">Manual</button>
   </div>
@@ -48,6 +49,11 @@
     <div class="drop" id="drop">📷 <span data-i18n="dropText">Click or drop a screenshot of the QR code</span></div>
     <input type="file" id="qrFile" accept="image/*" hidden>
     <div class="hint" data-i18n="qrHint">Google Authenticator → Transfer accounts → Export accounts → select accounts → screenshot the QR (batch QRs welcome).</div>
+  </div>
+  <div id="tab-camera" hidden>
+    <div class="camwrap"><video id="camVideo" playsinline muted></video></div>
+    <div class="hint" id="camStatus" data-i18n="camHint">Show the QR to the camera…</div>
+    <div class="actions"><button class="btn" id="camStop" hidden data-i18n="camStop">Stop</button></div>
   </div>
   <div id="tab-uri" hidden>
     <label class="f" data-i18n="uriLabel">otpauth:// or otpauth-migration:// URI</label>

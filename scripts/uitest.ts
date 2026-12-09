@@ -77,12 +77,13 @@ async function appScriptOf(html: string): Promise<string> {
   return await res.text();
 }
 
-async function freshWindow(): Promise<{ win: any; doc: any }> {
+async function freshWindow(setup?: (w: any) => void): Promise<{ win: any; doc: any }> {
   const html2 = await (await fetch(`${BASE}/`)).text();
   const w: any = new Window({ url: `${BASE}/` });
   const d = w.document;
   d.write(html2);
   Object.defineProperty(w.navigator, "language", { value: "fr-CA", configurable: true });
+  if (setup) setup(w);
   const rf = w.fetch.bind(w);
   w.fetch = (input: any, init?: any) => rf(typeof input === "string" && input.startsWith("api/") ? `${BASE}/${input}` : input, init);
   const script = await appScriptOf(html2);
@@ -296,6 +297,73 @@ check("delete removes the account", st.accounts.length === countBefore - 1 && !s
   const w2state = await api("/api/state");
   check("fresh window renders same accounts (reload path)", w2cards === w2state.accounts.length, `cards=${w2cards} accounts=${w2state.accounts.length}`);
   check("second window has no zombie state", JSON.stringify(w2state).length > 10);
+}
+
+// ---------- case 13: camera tab — unsupported fallback (happy-dom has no camera/BarcodeDetector) ----------
+{
+  (doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new win.Event("click", { bubbles: true }));
+  await sleep(200);
+  check("camera tab visible", ($("tab-camera") as any).hidden === false);
+  check("camera unsupported fallback shown", ($("camStatus")!.textContent || "").includes("Chrome"), `status="${$("camStatus")!.textContent}"`);
+  (doc.querySelector('[data-tab="qr"]') as HTMLElement)!.dispatchEvent(new win.Event("click", { bubbles: true }));
+  await sleep(100);
+  check("leaving the tab hides the camera panel", ($("tab-camera") as any).hidden === true);
+}
+
+// ---------- case 14: camera scan happy path (mocked getUserMedia + BarcodeDetector) ----------
+{
+  const CAM_URI = `otpauth://totp/CamScan:device?secret=JBSWY3DPEHPK3PXP&issuer=CamScan`;
+  const f = await freshWindow((w: any) => {
+    // happy-dom's srcObject setter instanceof-checks: the fake stream must be
+    // a real MediaStream from the window under test, not a plain object.
+    const stream = new w.MediaStream();
+    stream.getTracks = () => [{ stop: () => {} }];
+    Object.defineProperty(w.navigator, "mediaDevices", { value: { getUserMedia: async () => stream }, configurable: true });
+    (w as any).BarcodeDetector = class { async detect() { return [{ rawValue: CAM_URI }]; } };
+    const v = w.document.getElementById("camVideo");
+    if (v) Object.defineProperty(v, "readyState", { value: 2, configurable: true });
+  });
+  (f.doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+  await sleep(1300);
+  const stCam = await api("/api/state");
+  check("camera scan imports account (mocked detector)", stCam.accounts.some((a: any) => a.issuer === "CamScan"), JSON.stringify(stCam.accounts?.map((a: any) => a.issuer)));
+  check("camera status shows scanning", (f.doc.getElementById("camStatus")?.textContent || "").includes("Caméra active"), `status="${f.doc.getElementById("camStatus")?.textContent}"`);
+  check("stop button revealed while camera on", (f.doc.getElementById("camStop") as any).hidden === false);
+  (f.doc.getElementById("camStop") as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+  await sleep(100);
+  check("stop button hides after stop", (f.doc.getElementById("camStop") as any).hidden === true);
+  // duplicate QR in the same session must not re-import
+  await sleep(600);
+  const stCam2 = await api("/api/state");
+  check("duplicate camera scan does not duplicate accounts", stCam2.accounts.filter((a: any) => a.issuer === "CamScan").length === 1);
+}
+
+// ---------- case 15: camera hostile inputs (garbage QR + denied camera) ----------
+{
+  const f = await freshWindow((w: any) => {
+    const stream = new w.MediaStream();
+    stream.getTracks = () => [{ stop: () => {} }];
+    Object.defineProperty(w.navigator, "mediaDevices", { value: { getUserMedia: async () => stream }, configurable: true });
+    (w as any).BarcodeDetector = class { async detect() { return [{ rawValue: "https://example.com/not-otpauth" }, { rawValue: "" }]; } };
+    const v = w.document.getElementById("camVideo");
+    if (v) Object.defineProperty(v, "readyState", { value: 2, configurable: true });
+  });
+  (f.doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+  await sleep(900);
+  check("non-otpauth QR rejected with notice", (f.doc.getElementById("camStatus")?.textContent || "").includes("otpauth"), `status="${f.doc.getElementById("camStatus")?.textContent}"`);
+  const st15 = await api("/api/state");
+  check("garbage QR imports nothing new", st15.accounts.filter((a: any) => a.issuer === "CamScan").length === 1);
+}
+{
+  const f = await freshWindow((w: any) => {
+    Object.defineProperty(w.navigator, "mediaDevices", {
+      value: { getUserMedia: async () => { const e: any = new Error("denied"); e.name = "NotAllowedError"; throw e; } },
+      configurable: true,
+    });
+  });
+  (f.doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+  await sleep(400);
+  check("denied camera shows fallback notice", (f.doc.getElementById("camStatus")?.textContent || "").includes("caméra"), `status="${f.doc.getElementById("camStatus")?.textContent}"`);
 }
 
 // ---------- cleanup after ----------

@@ -17,9 +17,17 @@
   const I18N: Record<string, Record<string, string>> = {
     en: {
       title: "TOTP Vault", add: "+ Add", search: "Filter by issuer or account…",
-      addTitle: "Add an account", tabQr: "QR image", tabUri: "URI", tabManual: "Manual",
+      addTitle: "Add an account", tabQr: "QR image", tabCam: "Camera", tabUri: "URI", tabManual: "Manual",
       dropText: "Click or drop a screenshot of the QR code",
       qrHint: "Google Authenticator → Transfer accounts → Export accounts → select accounts → screenshot the QR (batch QRs welcome).",
+      camHint: "Show the QR on your phone to the camera — each detected account imports automatically (batch QRs welcome).",
+      camScan: "Camera on — show the QR to the lens…",
+      camStop: "Stop",
+      camUnsupported: "Camera scanning needs Chrome or Edge (BarcodeDetector). Use the QR image tab instead.",
+      camDenied: "Camera access refused — allow the camera for this dashboard, or use the QR image tab.",
+      camNoCam: "No camera found on this device. Use the QR image tab instead.",
+      camStartFail: "Camera unavailable",
+      camBadQr: "QR read, but not an otpauth code",
       uriLabel: "otpauth:// or otpauth-migration:// URI", import: "Import", cancel: "Cancel",
       fSecret: "Secret (base32)", fLabel: "Account", fIssuer: "Issuer (optional)", fDigits: "Digits", fAlg: "Algorithm", fType: "Type",
       secretTitle: "Account secret", secretWarn: "Keep this secret safe — anyone with it can generate your codes.",
@@ -34,9 +42,17 @@
     },
     fr: {
       title: "Coffre TOTP", add: "+ Ajouter", search: "Filtrer par service ou compte…",
-      addTitle: "Ajouter un compte", tabQr: "Image QR", tabUri: "URI", tabManual: "Manuel",
+      addTitle: "Ajouter un compte", tabQr: "Image QR", tabCam: "Caméra", tabUri: "URI", tabManual: "Manuel",
       dropText: "Clique ou dépose une capture du code QR",
       qrHint: "Google Authenticator → Transférer les comptes → Exporter les comptes → sélectionne les comptes → capture le QR (QR multiples bienvenus).",
+      camHint: "Montre le QR de ton téléphone à la caméra — chaque compte détecté s'importe automatiquement (QR multiples bienvenus).",
+      camScan: "Caméra active — montre le QR à l'objectif…",
+      camStop: "Arrêter",
+      camUnsupported: "Le scan caméra demande Chrome ou Edge (BarcodeDetector). Utilise plutôt l'onglet Image QR.",
+      camDenied: "Accès caméra refusé — autorise la caméra pour ce tableau de bord, ou utilise l'onglet Image QR.",
+      camNoCam: "Aucune caméra trouvée sur cet appareil. Utilise plutôt l'onglet Image QR.",
+      camStartFail: "Caméra indisponible",
+      camBadQr: "QR lu, mais ce n'est pas un code otpauth",
       uriLabel: "URI otpauth:// ou otpauth-migration://", import: "Importer", cancel: "Annuler",
       fSecret: "Secret (base32)", fLabel: "Compte", fIssuer: "Service (optionnel)", fDigits: "Chiffres", fAlg: "Algorithme", fType: "Type",
       secretTitle: "Secret du compte", secretWarn: "Garde ce secret précieusement — quiconque le possède peut générer tes codes.",
@@ -246,7 +262,9 @@
   document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => {
     b.onclick = () => {
       document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((x) => x.classList.toggle("on", x === b));
-      for (const tab of ["qr", "uri", "manual"]) ($("tab-" + tab) as HTMLElement).hidden = tab !== b.dataset.tab;
+      for (const tab of ["qr", "camera", "uri", "manual"]) ($("tab-" + tab) as HTMLElement).hidden = tab !== b.dataset.tab;
+      // camera lifecycle: auto-start on tab open, stop on leaving or closing
+      if (b.dataset.tab === "camera") startCam(); else stopCam();
     };
   });
 
@@ -277,6 +295,78 @@
   }
 
   $("uriCancel").onclick = () => addDlg.close();
+
+  // ---- camera QR scan (v0.3.0) ----
+  // getUserMedia + BarcodeDetector go through the dashboard consent bridge in
+  // the sandboxed frame: feature-check first, and ALWAYS render a fallback
+  // notice on rejection. Frames never leave the browser — only the decoded
+  // otpauth URI is POSTed to the existing api/import/uri route.
+  const camVideo = $("camVideo") as HTMLVideoElement;
+  const camStatus = $("camStatus");
+  const camStopBtn = $("camStop") as HTMLButtonElement;
+  let camStream: MediaStream | null = null;
+  let camTimer: ReturnType<typeof setInterval> | null = null;
+  const camSeen = new Set<string>();
+
+  function camSupported(): boolean {
+    try {
+      return !!(navigator as any).mediaDevices?.getUserMedia && typeof (window as any).BarcodeDetector !== "undefined";
+    } catch { return false; }
+  }
+
+  function stopCam(): void {
+    if (camTimer) { clearInterval(camTimer); camTimer = null; }
+    for (const track of camStream?.getTracks() ?? []) track.stop();
+    camStream = null;
+    try { camVideo.pause(); } catch {}
+    camVideo.srcObject = null;
+    camStopBtn.hidden = true;
+  }
+
+  async function scanOnce(detector: any): Promise<void> {
+    let codes: any[] = [];
+    try { codes = await detector.detect(camVideo); } catch { return; } // transient (page hidden) — keep scanning
+    for (const code of codes) {
+      const v = String(code?.rawValue || "");
+      if (!v) continue;
+      if (!/^(otpauth|otpauth-migration):\/\//i.test(v)) { camStatus.textContent = t("camBadQr"); continue; }
+      if (camSeen.has(v)) continue;
+      camSeen.add(v);
+      try { (navigator as any).vibrate?.(80); } catch {}
+      try {
+        showResult(await api("api/import/uri", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: v }) }));
+        camStatus.textContent = t("camScan");
+      } catch (e) { camStatus.textContent = (e as Error).message; }
+    }
+  }
+
+  async function startCam(): Promise<void> {
+    if (!camSupported()) { camStatus.textContent = t("camUnsupported"); return; }
+    try {
+      camStream = await (navigator as any).mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+    } catch (e) {
+      const name = (e as DOMException)?.name || "";
+      camStatus.textContent =
+        name === "NotFoundError" || name === "OverconstrainedError" ? t("camNoCam") :
+        name === "NotAllowedError" || name === "SecurityError" ? t("camDenied") :
+        t("camStartFail") + " (" + (name || "error") + ")";
+      return;
+    }
+    camVideo.srcObject = camStream;
+    try { await camVideo.play(); } catch {}
+    camSeen.clear();
+    camStatus.textContent = t("camScan");
+    camStopBtn.hidden = false;
+    const detector = new (window as any).BarcodeDetector({ formats: ["qr_code"] });
+    if (camTimer) clearInterval(camTimer);
+    camTimer = setInterval(() => { if (camVideo.readyState >= 2) scanOnce(detector); }, 250);
+  }
+  camStopBtn.onclick = () => stopCam();
+  addDlg.addEventListener("close", stopCam);
+
   $("uriImport").onclick = async () => {
     try { showResult(await api("api/import/uri", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: ($("uriText") as HTMLTextAreaElement).value.trim() }) })); }
     catch (e) { impResult.innerHTML = '<div class="err">✗ ' + esc((e as Error).message) + "</div>"; }
