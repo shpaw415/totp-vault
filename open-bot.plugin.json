@@ -2,8 +2,8 @@
   "$schema": "/home/agent/.config/opencode/skills/plugin/open-bot.plugin.schema.json",
   "id": "totp-vault",
   "name": "TOTP Vault",
-  "version": "0.3.0",
-  "description": "TOTP/2FA vault: import accounts from Google Authenticator's export QR (otpauth-migration decoded natively, batch QRs supported, live camera scanning in the dashboard on Chrome/Edge), generate codes on demand in chat, live codes with countdown in a dashboard tab. Secrets are AES-256-GCM encrypted at rest; the master key lives in the plugin vault. @totp composer mentions resolve code requests to the right account.",
+  "version": "0.3.1",
+  "description": "TOTP/2FA vault: import accounts from Google Authenticator's export QR (otpauth-migration decoded natively, batch QRs supported, live camera scanning in the dashboard (any browser, native BarcodeDetector or vendored jsQR)), generate codes on demand in chat, live codes with countdown in a dashboard tab. Secrets are AES-256-GCM encrypted at rest; the master key lives in the plugin vault. @totp composer mentions resolve code requests to the right account.",
   "author": "shpaw415",
   "repo": "shpaw415/totp-vault",
   "category": "security",
@@ -60,6 +60,11 @@
     {
       "name": "styles.css",
       "source": "src/server/styles.css",
+      "exec": false
+    },
+    {
+      "name": "jsqr.umd.min.js",
+      "source": "src/server/jsqr.umd.min.js",
       "exec": false
     }
   ],

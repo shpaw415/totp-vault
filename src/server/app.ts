@@ -1,6 +1,9 @@
 // TOTP Vault — dashboard page app (bundled by the control plane from index.html).
 // Logic moved verbatim from the former inline script in server.ts: same ids,
 // same i18n hooks (data-i18n / data-i18n-ph), same fetch paths (relative only).
+// jsQR v1.4.0 (MIT, src/server/jsqr.LICENSE) is bundled in so camera scanning
+// works in every browser — native BarcodeDetector is preferred when present.
+import jsQRModule from "./jsqr.umd.min.js";
 (() => {
   // Surface any startup/runtime error in the page — a silent script failure
   // looks exactly like "the button doesn't work" on a phone where there is no
@@ -21,9 +24,10 @@
       dropText: "Click or drop a screenshot of the QR code",
       qrHint: "Google Authenticator → Transfer accounts → Export accounts → select accounts → screenshot the QR (batch QRs welcome).",
       camHint: "Show the QR on your phone to the camera — each detected account imports automatically (batch QRs welcome).",
+      camPrompt: "If your browser asks for camera access, accept it…",
       camScan: "Camera on — show the QR to the lens…",
       camStop: "Stop",
-      camUnsupported: "Camera scanning needs Chrome or Edge (BarcodeDetector). Use the QR image tab instead.",
+      camUnsupported: "Camera scanning is not available in this browser. Use the QR image tab instead.",
       camDenied: "Camera access refused — allow the camera for this dashboard, or use the QR image tab.",
       camNoCam: "No camera found on this device. Use the QR image tab instead.",
       camStartFail: "Camera unavailable",
@@ -46,9 +50,10 @@
       dropText: "Clique ou dépose une capture du code QR",
       qrHint: "Google Authenticator → Transférer les comptes → Exporter les comptes → sélectionne les comptes → capture le QR (QR multiples bienvenus).",
       camHint: "Montre le QR de ton téléphone à la caméra — chaque compte détecté s'importe automatiquement (QR multiples bienvenus).",
+      camPrompt: "Si ton navigateur demande l'accès à la caméra, accepte-la…",
       camScan: "Caméra active — montre le QR à l'objectif…",
       camStop: "Arrêter",
-      camUnsupported: "Le scan caméra demande Chrome ou Edge (BarcodeDetector). Utilise plutôt l'onglet Image QR.",
+      camUnsupported: "Le scan caméra n'est pas disponible dans ce navigateur. Utilise plutôt l'onglet Image QR.",
       camDenied: "Accès caméra refusé — autorise la caméra pour ce tableau de bord, ou utilise l'onglet Image QR.",
       camNoCam: "Aucune caméra trouvée sur cet appareil. Utilise plutôt l'onglet Image QR.",
       camStartFail: "Caméra indisponible",
@@ -308,10 +313,18 @@
   let camTimer: ReturnType<typeof setInterval> | null = null;
   const camSeen = new Set<string>();
 
-  function camSupported(): boolean {
+  function camMediaOk(): boolean {
+    try { return !!(navigator as any).mediaDevices?.getUserMedia; } catch { return false; }
+  }
+  // Decoder: native BarcodeDetector when available, otherwise the bundled
+  // jsQR (also re-readable from window.jsQR) — camera scanning works in any
+  // browser that offers getUserMedia.
+  function camDecoder(): "bd" | "jsqr" | null {
+    try { if (typeof (window as any).BarcodeDetector !== "undefined") return "bd"; } catch {}
     try {
-      return !!(navigator as any).mediaDevices?.getUserMedia && typeof (window as any).BarcodeDetector !== "undefined";
-    } catch { return false; }
+      if (typeof (window as any).jsQR === "function" || typeof jsQRModule === "function") return "jsqr";
+    } catch {}
+    return null;
   }
 
   function stopCam(): void {
@@ -323,25 +336,42 @@
     camStopBtn.hidden = true;
   }
 
+  async function handleScanned(v: string): Promise<void> {
+    if (!v) return;
+    if (!/^(otpauth|otpauth-migration):\/\//i.test(v)) { camStatus.textContent = t("camBadQr"); return; }
+    if (camSeen.has(v)) return;
+    camSeen.add(v);
+    try { (navigator as any).vibrate?.(80); } catch {}
+    try {
+      showResult(await api("api/import/uri", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: v }) }));
+      camStatus.textContent = t("camScan");
+    } catch (e) { camStatus.textContent = (e as Error).message; }
+  }
+
   async function scanOnce(detector: any): Promise<void> {
     let codes: any[] = [];
     try { codes = await detector.detect(camVideo); } catch { return; } // transient (page hidden) — keep scanning
-    for (const code of codes) {
-      const v = String(code?.rawValue || "");
-      if (!v) continue;
-      if (!/^(otpauth|otpauth-migration):\/\//i.test(v)) { camStatus.textContent = t("camBadQr"); continue; }
-      if (camSeen.has(v)) continue;
-      camSeen.add(v);
-      try { (navigator as any).vibrate?.(80); } catch {}
-      try {
-        showResult(await api("api/import/uri", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: v }) }));
-        camStatus.textContent = t("camScan");
-      } catch (e) { camStatus.textContent = (e as Error).message; }
-    }
+    for (const code of codes) await handleScanned(String(code?.rawValue || ""));
+  }
+
+  function scanJsqr(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D | null): void {
+    if (!ctx) return;
+    const w = camVideo.videoWidth, h = camVideo.videoHeight;
+    if (!w || !h) return;
+    try {
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      ctx.drawImage(camVideo, 0, 0, w, h);
+      const frame = ctx.getImageData(0, 0, w, h);
+      const decode = typeof (window as any).jsQR === "function" ? (window as any).jsQR : jsQRModule;
+      const code = decode(frame.data, w, h, { inversionAttempts: "dontInvert" });
+      handleScanned(code?.data ? String(code.data) : "");
+    } catch {} // transient (frame not ready) — keep scanning
   }
 
   async function startCam(): Promise<void> {
-    if (!camSupported()) { camStatus.textContent = t("camUnsupported"); return; }
+    const dec = camDecoder();
+    if (!camMediaOk() || !dec) { camStatus.textContent = t("camUnsupported"); return; }
+    camStatus.textContent = t("camPrompt");
     try {
       camStream = await (navigator as any).mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -360,9 +390,15 @@
     camSeen.clear();
     camStatus.textContent = t("camScan");
     camStopBtn.hidden = false;
-    const detector = new (window as any).BarcodeDetector({ formats: ["qr_code"] });
+    let detector: any = null;
+    if (dec === "bd") detector = new (window as any).BarcodeDetector({ formats: ["qr_code"] });
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | null;
     if (camTimer) clearInterval(camTimer);
-    camTimer = setInterval(() => { if (camVideo.readyState >= 2) scanOnce(detector); }, 250);
+    camTimer = setInterval(() => {
+      if (camVideo.readyState < 2) return;
+      if (detector) scanOnce(detector); else scanJsqr(canvas, ctx);
+    }, 250);
   }
   camStopBtn.onclick = () => stopCam();
   addDlg.addEventListener("close", stopCam);

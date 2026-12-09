@@ -5,7 +5,7 @@ TOTP/2FA code vault for open-bot. Import accounts straight from Google Authentic
 ## Features
 
 - **Google Authenticator import**: screenshot the app's "Transfer accounts → Export accounts" QR and import it — `otpauth-migration://` protobuf decoded natively (no dependencies), batch QRs supported. Plain `otpauth://` URIs and raw base32 secrets work too.
-- **Camera QR scanning** (v0.3.0): show the export QR to your device camera from the dashboard tab — each detected account imports automatically, batch QRs welcome. Needs Chrome/Edge (BarcodeDetector); other browsers fall back to the QR image tab. Frames are decoded in the browser, only the URI is sent to the server.
+- **Camera QR scanning** (v0.3.0, universal since v0.3.1): show the export QR to your device camera from the dashboard tab — each detected account imports automatically, batch QRs welcome. Decoding runs in the browser (native BarcodeDetector where available, otherwise the vendored jsQR v1.4.0, MIT — see `src/server/jsqr.LICENSE`); only the decoded URI is sent to the server. Works in Chrome, Edge, Firefox. If your browser asks for camera access, accept the prompt.
 - **On-demand codes**: `ob-plugin-totp-vault-totp code <issuer|label|id>` prints the current code with its remaining validity (TOTP) or the next counter code (HOTP).
 - **Dashboard tab**: live codes with countdown rings, one-click copy, QR image / camera / URI / manual import, rename, delete, secret reveal. Light and dark themes.
 - **@totp composer mentions**: accounts appear in the chat composer so code requests resolve to the right account.

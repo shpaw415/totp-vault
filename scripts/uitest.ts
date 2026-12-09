@@ -5,7 +5,7 @@
 // the real vault or the real plugin settings. Optional: UI_PORT pins the
 // scratch port.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Window } from "happy-dom";
 
 const PORT = Number(process.env.UI_PORT ?? 4793);
@@ -304,7 +304,7 @@ check("delete removes the account", st.accounts.length === countBefore - 1 && !s
   (doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new win.Event("click", { bubbles: true }));
   await sleep(200);
   check("camera tab visible", ($("tab-camera") as any).hidden === false);
-  check("camera unsupported fallback shown", ($("camStatus")!.textContent || "").includes("Chrome"), `status="${$("camStatus")!.textContent}"`);
+  check("camera unsupported fallback shown", ($("camStatus")!.textContent || "").includes("Image QR"), `status="${$("camStatus")!.textContent}"`);
   (doc.querySelector('[data-tab="qr"]') as HTMLElement)!.dispatchEvent(new win.Event("click", { bubbles: true }));
   await sleep(100);
   check("leaving the tab hides the camera panel", ($("tab-camera") as any).hidden === true);
@@ -364,6 +364,55 @@ check("delete removes the account", st.accounts.length === countBefore - 1 && !s
   (f.doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
   await sleep(400);
   check("denied camera shows fallback notice", (f.doc.getElementById("camStatus")?.textContent || "").includes("caméra"), `status="${f.doc.getElementById("camStatus")?.textContent}"`);
+}
+
+// ---------- case 16: jsQR fallback scan (no BarcodeDetector, bundled decoder) ----------
+{
+  const CAM_URI = `otpauth://totp/JsQr:device?secret=JBSWY3DPEHPK3PXP&issuer=JsQr`;
+  // REAL QR pixels: qrencode renders the QR, PIL converts it to raw RGBA, and
+  // the stub canvas hands those pixels to the BUNDLED jsQR — a true end-to-end
+  // decode through the vendored library (also proves the minified build works).
+  let rgba: Buffer | null = null;
+  let qw = 0, qh = 0;
+  try {
+    // Bun.spawnSync drops the `input` option on some versions — pass files,
+    // never stdin.
+    Bun.spawnSync(["qrencode", "-o", `${SANDBOX}/qr.png`, "-s", "4", CAM_URI]);
+    const conv = Bun.spawnSync(
+      ["python3", "-c", `from PIL import Image;im=Image.open('${SANDBOX}/qr.png').convert('RGBA');open('${SANDBOX}/qr.bin','wb').write(bytes(b for p in im.getdata() for b in p));print(im.size[0], im.size[1])`],
+    );
+    const [w, h] = conv.stdout.toString().trim().split(/\s+/).map(Number);
+    if (w > 0 && h > 0) { qw = w; qh = h; rgba = readFileSync(`${SANDBOX}/qr.bin`); }
+  } catch {}
+  if (!rgba || !qw) {
+    console.log("  SKIP jsQR fallback case (qrencode/PIL missing)");
+  } else {
+    const f = await freshWindow((w: any) => {
+      const stream = new w.MediaStream();
+      stream.getTracks = () => [{ stop: () => {} }];
+      Object.defineProperty(w.navigator, "mediaDevices", { value: { getUserMedia: async () => stream }, configurable: true });
+      const v = w.document.getElementById("camVideo");
+      if (v) {
+        Object.defineProperty(v, "readyState", { value: 2, configurable: true });
+        Object.defineProperty(v, "videoWidth", { value: qw, configurable: true });
+        Object.defineProperty(v, "videoHeight", { value: qh, configurable: true });
+      }
+      // stub 2d context serving the real QR pixels — BarcodeDetector is ABSENT
+      // in happy-dom, so the frame goes through the bundled jsQR
+      w.HTMLCanvasElement.prototype.getContext = function () {
+        return { drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(rgba!), width: qw, height: qh }), canvas: this };
+      };
+    });
+    (f.doc.querySelector('[data-tab="camera"]') as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+    await sleep(2000);
+    const stQr = await api("/api/state");
+    check("jsQR fallback imports account (real pixels, no BarcodeDetector)", stQr.accounts.some((a: any) => a.issuer === "JsQr"), JSON.stringify(stQr.accounts?.map((a: any) => a.issuer)));
+    check("jsQR path shows scanning status", (f.doc.getElementById("camStatus")?.textContent || "").includes("Caméra active"), `status="${f.doc.getElementById("camStatus")?.textContent}"`);
+    (f.doc.getElementById("camStop") as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+    await sleep(100);
+    const stQr2 = await api("/api/state");
+    check("jsQR scan imports exactly once", stQr2.accounts.filter((a: any) => a.issuer === "JsQr").length === 1);
+  }
 }
 
 // ---------- cleanup after ----------
