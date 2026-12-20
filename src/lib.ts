@@ -3,7 +3,7 @@
 // Google Authenticator otpauth-migration:// protobuf decoding,
 // AES-256-GCM encrypted account store, master-key handling via the open-bot vault.
 import { createHmac, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync, rmSync, existsSync, chmodSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, rmSync, existsSync, chmodSync } from "node:fs";
 
 export const PLUGIN_ID = "totp-vault";
 
@@ -473,6 +473,53 @@ export function resolveMasterKey(): string | null {
   return settingsKey ?? mirrored;
 }
 
+// Strict read-only variant of resolveMasterKey(): identical lookup order
+// (settings copy → keyring mirror, each verified by an in-memory trial decrypt)
+// but ZERO writes — no key minting, no keyring mirror write, no settings heal,
+// no store save, no directory creation. For availability mandates that must
+// not touch the vault in any way.
+export function resolveMasterKeyReadOnly(): string | null {
+  const settingsKey = readSettingsKey();
+  if (!storeExists()) return settingsKey ?? readKeyring();
+  if (settingsKey) {
+    try {
+      loadStore(settingsKey);
+      return settingsKey;
+    } catch {
+      // settings key doesn't decrypt the store — try the mirror below
+    }
+  }
+  const mirrored = readKeyring();
+  if (mirrored && mirrored !== settingsKey) {
+    try {
+      loadStore(mirrored);
+      return mirrored;
+    } catch {
+      // mirror doesn't decrypt either
+    }
+  }
+  return settingsKey ?? mirrored;
+}
+
+export type VaultAvailability = "available" | "absent" | "inaccessible";
+
+// Availability answer for read-only mandates: is a decryptable vault already
+// there? Never provisions, never repairs, never reveals a seed or a code —
+// only the status and, when decryptable, the account count.
+export function vaultStatusReadOnly(): { status: VaultAvailability; accountCount?: number } {
+  if (!storeExists()) {
+    const key = resolveMasterKeyReadOnly();
+    return key ? { status: "available", accountCount: 0 } : { status: "absent" };
+  }
+  const key = resolveMasterKeyReadOnly();
+  if (!key) return { status: "inaccessible" };
+  try {
+    return { status: "available", accountCount: loadStore(key).accounts.length };
+  } catch {
+    return { status: "inaccessible" };
+  }
+}
+
 // ---------- master key provisioning (tool-side) ----------
 
 export async function ensureMasterKey(): Promise<string> {
@@ -712,8 +759,31 @@ export function selftest(): { name: string; ok: boolean; detail?: string }[] {
   writeFileSync(`${tmp}/config.json`, JSON.stringify({ settings: { master_key: keyHex } }));
   check("resolve arms missing mirror", resolveMasterKey(), keyHex);
   check("resolve armed the mirror", readKeyring(), keyHex);
+
+  // read-only status: reports availability, writes NOTHING (no provisioning,
+  // no mirror arm, no settings heal) — file set and bytes must be unchanged
+  check("status available with count", JSON.stringify(vaultStatusReadOnly()), JSON.stringify({ status: "available", accountCount: 1 }));
+  // broken-key scenario: store present, wrong settings key, mirror gone
+  rmSync(`${tmp}/master.key`, { force: true });
+  writeFileSync(`${tmp}/config.json`, JSON.stringify({ settings: { master_key: randomBytes(32).toString("hex") } }));
+  const dirBefore = readdirSync(tmp).sort().join(",");
+  const encBefore = readFileSync(`${tmp}/accounts.enc`).toString("base64");
+  const cfgBefore = readFileSync(`${tmp}/config.json`).toString("base64");
+  check("status inaccessible when the key is lost", vaultStatusReadOnly().status, "inaccessible");
+  check("status created no files", readdirSync(tmp).sort().join(","), dirBefore);
+  check("status left the store untouched", readFileSync(`${tmp}/accounts.enc`).toString("base64"), encBefore);
+  check("status left the settings untouched", readFileSync(`${tmp}/config.json`).toString("base64"), cfgBefore);
+  // fresh dir: absent, and status provisions nothing at all
+  const fresh = `${tmp}-fresh`;
+  process.env.TOTP_VAULT_DATA_DIR = fresh;
+  process.env.TOTP_VAULT_CONFIG = `${fresh}/config.json`;
+  check("status absent on a fresh dir", JSON.stringify(vaultStatusReadOnly()), JSON.stringify({ status: "absent" }));
+  check("status created nothing on a fresh dir", existsSync(fresh), false);
+  process.env.TOTP_VAULT_DATA_DIR = tmp;
+
   delete process.env.TOTP_VAULT_CONFIG;
   rmSync(tmp, { recursive: true, force: true });
+  rmSync(fresh, { recursive: true, force: true });
 
   return results;
 }

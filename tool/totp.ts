@@ -17,6 +17,7 @@ import {
   saveStore,
   selftest,
   storeExists,
+  vaultStatusReadOnly,
   type ImportSummary,
   type OtpAccount,
   type OtpAlgorithm,
@@ -28,6 +29,8 @@ import {
 const USAGE = `ob-plugin-totp-vault-totp — TOTP/2FA vault
 
 Usage:
+  totp status [--json]           read-only availability check — no provisioning, no repair
+                                 (available|absent|inaccessible + account count; exit 3 when inaccessible)
   totp list [--json]
   totp code <query> [--json]     current code (TOTP) / next code (HOTP, increments)
   totp import --image <path>     import QR image (Google Authenticator export or otpauth://)
@@ -105,6 +108,19 @@ async function main(): Promise<void> {
     for (const r of failed) console.error(`FAIL ${r.name}: ${r.detail}`);
     console.log(asJson ? JSON.stringify({ passed: results.length - failed.length, failed: failed.length }) : failed.length ? `${failed.length}/${results.length} checks FAILED` : `all ${results.length} checks passed`);
     process.exit(failed.length ? 1 : 0);
+  }
+
+  if (cmd === "status") {
+    // Strict read-only availability check: never provisions a key, never
+    // writes the mirror, never heals the settings, never saves the store —
+    // and never reveals a secret or a code. For "is the vault there?" mandates.
+    const st = vaultStatusReadOnly();
+    if (asJson) console.log(JSON.stringify(st));
+    else if (st.status === "available") console.log(`vault available — ${st.accountCount} account(s)`);
+    else if (st.status === "absent") console.log("no vault configured yet (no master key)");
+    else console.log("vault present but inaccessible — restore the master key in Plugins → TOTP Vault → Settings → master_key");
+    process.exit(st.status === "inaccessible" ? 3 : 0);
+    return;
   }
 
   if (cmd === "list") {

@@ -29,11 +29,12 @@
 <div class="wrap">
   <header>
     <h1>🔐 <span data-i18n="title">TOTP Vault</span></h1>
-    <button class="btn primary" id="addBtn" data-i18n="add">+ Add</button>
+    <button class="btn" id="tourBtn" data-ob-tour="help.tour" data-i18n="tour">Tour</button>
+    <button class="btn primary" id="addBtn" data-ob-tour="add" data-i18n="add">+ Add</button>
   </header>
   <div id="notice"></div>
-  <input class="search" id="search" type="search" data-i18n-ph="search" placeholder="Filter…">
-  <div id="list"></div>
+  <input class="search" id="search" type="search" data-i18n-ph="search" placeholder="Filter…" data-ob-tour="search">
+  <div id="list" data-ob-tour="codes.list"></div>
   <div class="hint" id="updatedAt"></div>
 </div>
 

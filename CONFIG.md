@@ -15,6 +15,8 @@ You normally ask nothing and fill nothing:
    - `ob-plugin-totp-vault-totp selftest` → `all N checks passed`
    - Import a test account or ask for a code: `ob-plugin-totp-vault-totp code <label>`
 
+To only CHECK whether the vault is set up (read-only, no key generation, no repair, no file created): `ob-plugin-totp-vault-totp status --json` → `{"status": "available"|"absent"|"inaccessible", "accountCount": N}` (exit 3 when inaccessible). Use this instead of `list` whenever nothing should be provisioned.
+
 ## Recovery: accounts unreadable after an update (master key lost/changed)
 
 Symptom: the dashboard shows a decrypt error, or the CLI says "the account store exists but can't be decrypted".

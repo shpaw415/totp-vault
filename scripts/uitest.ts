@@ -415,6 +415,54 @@ check("delete removes the account", st.accounts.length === countBefore - 1 && !s
   }
 }
 
+// ---------- case 17: guided tour (replay offer + safe demo card simulate) ----------
+{
+  const offered: string[] = [];
+  const simulated: Record<string, (ctx: any) => any> = {};
+  const f = await freshWindow((w: any) => {
+    w.openbot = { tours: { simulate: (name: string, cb: any) => { simulated[name] = cb; }, offer: (id: string) => offered.push(id) } };
+  });
+  check("tour replay button visible when openbot.tours exists", !f.doc.getElementById("tourBtn")!.hidden);
+  check(
+    "data-ob-tour targets present (add/search/codes.list/help.tour)",
+    !!f.doc.querySelector('[data-ob-tour="add"]') &&
+      !!f.doc.querySelector('[data-ob-tour="search"]') &&
+      !!f.doc.querySelector('[data-ob-tour="codes.list"]') &&
+      !!f.doc.querySelector('[data-ob-tour="help.tour"]'),
+  );
+  (f.doc.getElementById("tourBtn") as HTMLElement)!.dispatchEvent(new f.win.Event("click", { bubbles: true }));
+  await sleep(50);
+  check("replay button offers the tour", offered.includes("totp-vault-tour"), JSON.stringify(offered));
+  const cb = simulated["totp-demo-card"];
+  check("simulate callback registered", typeof cb === "function");
+  if (typeof cb === "function") {
+    const signal = () => ({ aborted: false, addEventListener: () => {} }) as unknown as AbortSignal;
+    // empty vault: the demo card REPLACES the empty state, cleanup restores it exactly
+    const before = f.doc.getElementById("list")!.innerHTML;
+    const cleanup = cb({ signal: signal() }) as () => void;
+    const demo = f.doc.querySelector('[data-demo="1"]');
+    check("demo card injected on empty vault", !!demo && !!f.doc.querySelector('[data-ob-tour="card.copy"]'));
+    check("demo card is fictional (no secret, static example code)", !!(demo?.textContent || "").includes("123 456") && !(demo?.textContent || "").includes("JBSWY"));
+    cleanup();
+    check("cleanup restores the empty state exactly", f.doc.getElementById("list")!.innerHTML === before);
+    // populated vault: the demo is APPENDED next to real cards, cleanup removes only the demo
+    await api("/api/import/uri", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: `otpauth://totp/Tour:demo?secret=${SECRET}&issuer=Tour` }) });
+    let realCards = 0;
+    for (let i = 0; i < 20; i++) {
+      await sleep(500);
+      realCards = f.doc.querySelectorAll('#list .card:not([data-demo="1"])').length;
+      if (realCards >= 1) break;
+    }
+    check("real card rendered before demo injection", realCards >= 1, String(realCards));
+    const before2 = f.doc.getElementById("list")!.innerHTML;
+    const cleanup2 = cb({ signal: signal() }) as () => void;
+    check("demo appended next to real cards (exactly one demo)", f.doc.querySelectorAll('#list .card[data-demo="1"]').length === 1);
+    cleanup2();
+    check("cleanup removes only the demo card", f.doc.getElementById("list")!.innerHTML === before2);
+    await api(`/api/accounts/${(await api("/api/state")).accounts[0].id}`, { method: "DELETE" });
+  }
+}
+
 // ---------- cleanup after ----------
 {
   const s = await api("/api/state");

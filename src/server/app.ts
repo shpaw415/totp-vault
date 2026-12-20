@@ -1,8 +1,9 @@
 // TOTP Vault — dashboard page app (bundled by the control plane from index.html).
 // Logic moved verbatim from the former inline script in server.ts: same ids,
 // same i18n hooks (data-i18n / data-i18n-ph), same fetch paths (relative only).
-// jsQR v1.4.0 (MIT, src/server/jsqr.LICENSE) is bundled in so camera scanning
-// works in every browser — native BarcodeDetector is preferred when present.
+// jsQR v1.4.0 (Apache-2.0, src/server/jsqr.LICENSE — license shipped in
+// files[]) is bundled in so camera scanning works in every browser — native
+// BarcodeDetector is preferred when present.
 import jsQRModule from "./jsqr.umd.min.js";
 (() => {
   // Surface any startup/runtime error in the page — a silent script failure
@@ -19,7 +20,7 @@ import jsQRModule from "./jsqr.umd.min.js";
   const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
   const I18N: Record<string, Record<string, string>> = {
     en: {
-      title: "TOTP Vault", add: "+ Add", search: "Filter by issuer or account…",
+      title: "TOTP Vault", add: "+ Add", tour: "Tour", search: "Filter by issuer or account…",
       addTitle: "Add an account", tabQr: "QR image", tabCam: "Camera", tabUri: "URI", tabManual: "Manual",
       dropText: "Click or drop a screenshot of the QR code",
       qrHint: "Google Authenticator → Transfer accounts → Export accounts → select accounts → screenshot the QR (batch QRs welcome).",
@@ -45,7 +46,7 @@ import jsQRModule from "./jsqr.umd.min.js";
       next: "Next code", reveal: "Show secret", del: "Delete", copy: "Copy code", rename: "Rename",
     },
     fr: {
-      title: "Coffre TOTP", add: "+ Ajouter", search: "Filtrer par service ou compte…",
+      title: "Coffre TOTP", add: "+ Ajouter", tour: "Visite", search: "Filtrer par service ou compte…",
       addTitle: "Ajouter un compte", tabQr: "Image QR", tabCam: "Caméra", tabUri: "URI", tabManual: "Manuel",
       dropText: "Clique ou dépose une capture du code QR",
       qrHint: "Google Authenticator → Transférer les comptes → Exporter les comptes → sélectionne les comptes → capture le QR (QR multiples bienvenus).",
@@ -424,6 +425,50 @@ import jsQRModule from "./jsqr.umd.min.js";
   };
 
   $("secretClose").onclick = () => ($("secretDlg") as HTMLDialogElement).close();
+
+  // ---- guided tour (bilingual en/fr, first-open; v0.4.0) ----
+  // Safe demo only: the "totp-demo-card" callback injects ONE fictional card
+  // so the tour targets exist even on a fresh vault; the cleanup restores the
+  // previous DOM exactly and never clobbers cards that arrived meanwhile. No
+  // write step, no real service call, nothing persisted.
+  type ToursAPI = {
+    simulate?: (name: string, cb: (ctx: { signal?: AbortSignal }) => (() => void) | void) => void;
+    offer?: (id: string) => void;
+  };
+  const tours = (window as any).openbot?.tours as ToursAPI | undefined;
+  const demoCard = (): string =>
+    '<div class="card" data-demo="1">' +
+    '<div class="ringwrap">' + ring(12, 30) + '<div class="secs">12s</div></div>' +
+    '<div class="code">123 456</div>' +
+    '<div class="who"><div class="issuer">' + (LANG === "fr" ? "Exemple" : "Example") + '</div><div class="label">demo@example.com</div><div class="meta">TOTP · SHA1 · 6d</div></div>' +
+    '<button class="iconbtn" data-ob-tour="card.copy" title="' + esc(t("copy")) + '">' + ico("copy") + "</button>" +
+    '<button class="iconbtn" title="' + esc(t("rename")) + '">' + ico("rename") + "</button>" +
+    '<button class="iconbtn" title="' + esc(t("reveal")) + '">' + ico("reveal") + "</button>" +
+    '<button class="iconbtn del" title="' + esc(t("del")) + '">' + ico("del") + "</button>" +
+    "</div>";
+  if (tours?.simulate) {
+    tours.simulate("totp-demo-card", ({ signal }: { signal?: AbortSignal }) => {
+      const emptyBox = list.querySelector(".empty");
+      const prevEmpty = emptyBox ? (emptyBox as HTMLElement).outerHTML : null;
+      if (emptyBox) emptyBox.remove();
+      const holder = document.createElement("div");
+      holder.innerHTML = demoCard();
+      const node = holder.firstElementChild as HTMLElement;
+      list.appendChild(node);
+      const cleanup = (): void => {
+        node.remove();
+        if (prevEmpty && !list.querySelector(".card")) list.innerHTML = prevEmpty;
+      };
+      if (signal) {
+        if (signal.aborted) cleanup();
+        else signal.addEventListener("abort", cleanup);
+      }
+      return cleanup;
+    });
+  }
+  const tourBtn = $("tourBtn");
+  if (tours?.offer) tourBtn.onclick = () => { try { tours.offer!("totp-vault-tour"); } catch {} };
+  else tourBtn.hidden = true;
 
   refresh();
 })();

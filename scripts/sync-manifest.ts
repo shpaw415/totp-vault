@@ -7,9 +7,9 @@ const manifest = {
   $schema: "/home/agent/.config/opencode/skills/plugin/open-bot.plugin.schema.json",
   id: "totp-vault",
   name: "TOTP Vault",
-  version: "0.2.13",
+  version: "0.4.0",
   description:
-    "TOTP/2FA vault: import accounts from Google Authenticator's export QR (otpauth-migration decoded natively, batch QRs supported), generate codes on demand in chat, live codes with countdown in a dashboard tab. Secrets are AES-256-GCM encrypted at rest; the master key lives in the plugin vault. @totp composer mentions resolve code requests to the right account.",
+    "TOTP/2FA vault: import accounts from Google Authenticator's export QR (otpauth-migration decoded natively, batch QRs supported, live camera scanning in the dashboard (any browser, native BarcodeDetector or vendored jsQR)), generate codes on demand in chat, read-only availability check (totp status), live codes with countdown in a dashboard tab. Secrets are AES-256-GCM encrypted at rest; the master key lives in the plugin vault. @totp composer mentions resolve code requests to the right account.",
   author: "shpaw415",
   repo: "shpaw415/totp-vault",
   category: "security",
@@ -45,11 +45,15 @@ const manifest = {
     { name: "index.html", source: "src/server/index.html", exec: false },
     { name: "app.ts", source: "src/server/app.ts", exec: false },
     { name: "styles.css", source: "src/server/styles.css", exec: false },
+    { name: "jsqr.umd.min.js", source: "src/server/jsqr.umd.min.js", exec: false },
+    { name: "jsqr.license", source: "src/server/jsqr.LICENSE", exec: false },
+    { name: "tour.json", source: "src/server/tour.json", exec: false },
   ],
   dashboard: {
     pages: { entry: "server.ts", ui: "src/server/index.html" },
     tabs: [{ id: "totp", title: "TOTP Vault", kind: "app", icon: "🔐" }],
     mentions: [{ section: "totp", label: "TOTP", path: "/mentions" }],
+    tours: [{ id: "totp-vault-tour", title: "Guided tour · Visite guidée", source: "src/server/tour.json", trigger: "first-open" }],
   },
   skills: [
     {

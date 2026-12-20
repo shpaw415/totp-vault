@@ -18,13 +18,15 @@ Always answer in the user's language. Never default to one language.
 3. Save the image under /home/agent/workspace and run:
    `ob-plugin-totp-vault-totp import --image <path>`
 4. Report what was added by name — never print secrets. If the export showed several QR screens (batches), repeat per screenshot.
-5. Also accepted:
+5. The user can also scan the QR live from the dashboard tab with their device camera (Chrome/Edge, BarcodeDetector) — no screenshot needed; batch QRs import as they are detected.
+6. Also accepted:
    - `totp import --uri <otpauth://…>` (any authenticator app export)
    - `totp import --secret <base32> --label <name> [--issuer <name>] [--digits 6|8] [--alg SHA1|SHA256|SHA512] [--type totp|hotp] [--counter <n>]`
 
 ## Daily use
 
 - Current code: `ob-plugin-totp-vault-totp code <query>` (matches by id, issuer or label, case-insensitive). Print the code and its remaining validity — codes expire, so mention how many seconds are left; re-run if it expired mid-sentence.
+- Availability (strictly read-only): `totp status --json` — reports `available`/`absent`/`inaccessible` plus the account count WITHOUT provisioning, repairing or revealing anything. Use it whenever the user (or a mandate) only wants to know whether the vault is set up — do NOT use `list` for that, it provisions on first use.
 - List accounts: `totp list` (add `--json` for machine output).
 - Reveal a secret ONLY on explicit request: `totp show <query>` (prints the otpauth:// URI and the base32 secret).
 - Rename: `totp rename <id> <new label>`. Remove: `totp remove <id> --yes`.
@@ -35,6 +37,7 @@ Always answer in the user's language. Never default to one language.
 
 - Never print or log secrets (`show` output, JSON with secrets) unless the user explicitly asks for that account's secret.
 - Codes are sensitive too: generate and print one only when the user asks for it.
+- `totp status` is the only command that neither provisions nor repairs: it reads the settings copy and the local mirror, trial-decrypts in memory, and reports presence only. Everything else that resolves the key may write (mirror arm, settings heal) or provision on first use — by design.
 - When the user asks "my code for X" in a language, answer in that language with the code and its validity.
 
 ## Dashboard

@@ -1,0 +1,74 @@
+{
+  "id": "totp-vault-tour",
+  "title": { "en": "TOTP Vault tour", "fr": "Visite du coffre TOTP" },
+  "version": 1,
+  "steps": [
+    {
+      "id": "welcome",
+      "page": "app:totp",
+      "title": { "en": "Your 2FA codes, live", "fr": "Tes codes 2FA, en direct" },
+      "description": {
+        "en": "This vault generates your TOTP/HOTP codes on demand. Secrets stay encrypted at rest (AES-256-GCM) and nothing is sent anywhere.",
+        "fr": "Ce coffre génère tes codes TOTP/HOTP à la demande. Les secrets restent chiffrés sur le disque (AES-256-GCM) et rien n'est envoyé ailleurs."
+      }
+    },
+    {
+      "id": "add-account",
+      "page": "app:totp",
+      "targets": ["add"],
+      "highlight": "circle",
+      "title": { "en": "Import an account", "fr": "Importer un compte" },
+      "description": {
+        "en": "The Add button opens four import paths: a QR screenshot, the live camera, an otpauth:// URI or manual entry. Google Authenticator's export QR works as-is.",
+        "fr": "Le bouton Ajouter ouvre quatre méthodes d'import : capture du QR, caméra en direct, URI otpauth:// ou saisie manuelle. Le QR d'export de Google Authenticator fonctionne tel quel."
+      }
+    },
+    {
+      "id": "codes-list",
+      "page": "app:totp",
+      "targets": ["codes.list"],
+      "highlight": "spotlight",
+      "callback": "totp-demo-card",
+      "title": { "en": "Live codes with countdown", "fr": "Codes en direct avec compte à rebours" },
+      "description": {
+        "en": "Each card shows the current code, a countdown ring and its validity. The card below is a fictional example — your real accounts appear here.",
+        "fr": "Chaque carte affiche le code en cours, un anneau de compte à rebours et sa validité. La carte ci-dessous est un exemple fictif — tes vrais comptes apparaissent ici."
+      }
+    },
+    {
+      "id": "card-actions",
+      "page": "app:totp",
+      "targets": ["card.copy"],
+      "highlight": "pulse",
+      "callback": "totp-demo-card",
+      "optional": true,
+      "title": { "en": "Card actions", "fr": "Actions d'une carte" },
+      "description": {
+        "en": "Every card can copy the code, rename the label, reveal the secret (treat it like a password) and delete the account. HOTP cards also get a next-code button.",
+        "fr": "Chaque carte permet de copier le code, renommer le libellé, révéler le secret (à traiter comme un mot de passe) et supprimer le compte. Les cartes HOTP ont aussi un bouton code suivant."
+      }
+    },
+    {
+      "id": "search-filter",
+      "page": "app:totp",
+      "targets": ["search"],
+      "highlight": "underline",
+      "title": { "en": "Find an account fast", "fr": "Retrouver un compte vite" },
+      "description": {
+        "en": "The filter narrows the cards by issuer or account name as you type.",
+        "fr": "Le filtre réduit les cartes par service ou nom de compte pendant la saisie."
+      }
+    },
+    {
+      "id": "replay",
+      "page": "app:totp",
+      "targets": ["help.tour"],
+      "highlight": "circle",
+      "title": { "en": "Replay anytime", "fr": "À revoir quand tu veux" },
+      "description": {
+        "en": "This button replays the tour. You can also just ask in chat — \"my GitHub code\" — and the agent fetches it with the CLI.",
+        "fr": "Ce bouton rejoue la visite. Tu peux aussi simplement demander dans la conversation — « mon code GitHub » — et l'agent le récupère avec le CLI."
+      }
+    }
+  ]
+}
