@@ -115,6 +115,25 @@ tours[].id), bilingual title, `version: 1`. No behavioral change; no other file
 touched. This is exactly the "host tour parsing semantics" item the round-2
 Security report listed as unverified.
 
+## Correction round 4 (marketplace review rejection → v0.4.1, auth fail-closed)
+
+The marketplace security review of v0.4.0 rejected with two HIGH findings in
+`src/server/server.ts` (both were deferred local recommendations, now resolved):
+
+1. **Fail-open authentication**: `authorized()` returned `true` when
+   `OPEN_BOT_PAGE_TOKEN` was unset. Fixed: unset/empty token → `false` (403) —
+   the host misconfiguration surfaces as closed access, never an open vault.
+2. **Fixed `dev-preview` credential** (loopback-tolerated) plus the equivalent
+   missing-header loopback bypass: removed entirely. One credential, exact
+   `x-open-bot-page-token === TOKEN`, on every non-healthz route.
+
+`/healthz` stays unauthenticated per the page-server contract. Regression:
+uitest case 18 (scratch tokenless server on port 4794: healthz open, no-token
+403, dev-preview 403, missing-header-from-loopback 403, wrong-token 403 on the
+main server, exact token authorizes) and token headers injected into both
+happy-dom fetch wrappers (the page's fetches previously rode on the removed
+loopback tolerance). Version 0.4.1 (patch).
+
 ## Acceptance
 
 - bun test green (selftest including the new status checks).

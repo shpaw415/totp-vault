@@ -7,7 +7,7 @@ const manifest = {
   $schema: "/home/agent/.config/opencode/skills/plugin/open-bot.plugin.schema.json",
   id: "totp-vault",
   name: "TOTP Vault",
-  version: "0.4.0",
+  version: "0.4.1",
   description:
     "TOTP/2FA vault: import accounts from Google Authenticator's export QR (otpauth-migration decoded natively, batch QRs supported, live camera scanning in the dashboard (any browser, native BarcodeDetector or vendored jsQR)), generate codes on demand in chat, read-only availability check (totp status), live codes with countdown in a dashboard tab. Secrets are AES-256-GCM encrypted at rest; the master key lives in the plugin vault. @totp composer mentions resolve code requests to the right account.",
   author: "shpaw415",

@@ -18,28 +18,14 @@ import {
 const PORT = Number(process.env.OPEN_BOT_PAGE_PORT ?? 4740);
 const TOKEN = process.env.OPEN_BOT_PAGE_TOKEN ?? "";
 
-function authorized(
-  req: Request,
-  server?: { requestIP(req: Request): { address: string } | null } | null,
-): boolean {
-  if (!TOKEN) return true;
-  const h = req.headers.get("x-open-bot-page-token");
-  if (h === TOKEN) return true;
-  // The open-bot preview iframe can't know the token — it identifies itself
-  // with the fixed "dev-preview" value, tolerated from loopback peers only so
-  // non-loopback callers still need the real shared secret (review fix v0.2.1).
-  // A missing header is likewise only tolerated for loopback peers (local
-  // browser click-testing on 127.0.0.1) — never for other interfaces. Fail
-  // closed when the peer address is unavailable. The captured Bun.serve
-  // instance is passed by the caller: with html-import routes Bun's second
-  // fetch argument can be undefined. IPv4-mapped loopback (::ffff:127.0.0.1)
-  // counts too.
-  if (h === "dev-preview") {
-    const lo = server?.requestIP?.(req)?.address ?? "";
-    return /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(lo);
-  }
-  const ip = server?.requestIP?.(req)?.address ?? "";
-  return /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(ip);
+// Fail closed, one credential: every non-healthz request must carry the exact
+// page token. No loopback tolerance and no fallback value — a fixed string
+// like "dev-preview" is a hard-coded credential, a missing header is a bypass,
+// and an unset OPEN_BOT_PAGE_TOKEN is a host misconfiguration that must
+// surface as 403s, never as an open secrets API (marketplace review v0.4.0).
+function authorized(req: Request): boolean {
+  if (!TOKEN) return false;
+  return req.headers.get("x-open-bot-page-token") === TOKEN;
 }
 
 function json(data: unknown, status = 200): Response {
@@ -164,7 +150,7 @@ const pageServer = Bun.serve({
 
     if (path === "/healthz") return new Response("ok");
 
-    if (!authorized(req, pageServer)) return json({ error: "unauthorized" }, 403);
+    if (!authorized(req)) return json({ error: "unauthorized" }, 403);
 
     if (req.method === "GET" && path === "/api/state") {
       const vs = viewState();

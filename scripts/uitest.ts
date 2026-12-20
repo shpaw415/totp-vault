@@ -85,7 +85,10 @@ async function freshWindow(setup?: (w: any) => void): Promise<{ win: any; doc: a
   Object.defineProperty(w.navigator, "language", { value: "fr-CA", configurable: true });
   if (setup) setup(w);
   const rf = w.fetch.bind(w);
-  w.fetch = (input: any, init?: any) => rf(typeof input === "string" && input.startsWith("api/") ? `${BASE}/${input}` : input, init);
+  // v0.4.1: the server is strictly token-gated (fail closed) — the page's own
+  // fetches must carry the header even in happy-dom.
+  const withToken = (init?: any): any => ({ ...init, headers: { ...(init?.headers ?? {}), "x-open-bot-page-token": "uitest-token" } });
+  w.fetch = (input: any, init?: any) => rf(typeof input === "string" && input.startsWith("api/") ? `${BASE}/${input}` : input, withToken(init));
   const script = await appScriptOf(html2);
   new Function("window", "with(window){ " + script + " }")(w);
   await sleep(1500);
@@ -116,9 +119,10 @@ const doc = win.document;
 doc.write(html);
 Object.defineProperty(win.navigator, "language", { value: "fr-CA", configurable: true });
 const realFetch = win.fetch.bind(win);
+const withToken = (init?: any): any => ({ ...init, headers: { ...(init?.headers ?? {}), "x-open-bot-page-token": "uitest-token" } });
 (win as any).fetch = (input: any, init?: any) => {
   const url = typeof input === "string" && input.startsWith("api/") ? `${BASE}/${input}` : input;
-  return realFetch(url, init);
+  return realFetch(url, withToken(init));
 };
 (win as any).confirm = () => true;
 (win as any).prompt = () => "uitest-renamed"; // legacy path only — v0.2.5+ uses the in-page askDlg
@@ -460,6 +464,42 @@ check("delete removes the account", st.accounts.length === countBefore - 1 && !s
     cleanup2();
     check("cleanup removes only the demo card", f.doc.getElementById("list")!.innerHTML === before2);
     await api(`/api/accounts/${(await api("/api/state")).accounts[0].id}`, { method: "DELETE" });
+  }
+}
+
+// ---------- case 18: auth fail-closed (marketplace review v0.4.0 findings) ----------
+{
+  // scratch server with NO token configured — same scratch tree, port outside
+  // the plugin range (4740-4759); killed on exit and in the finally below.
+  const PORT2 = 4794;
+  const srv2 = Bun.spawn(["bun", "run", new URL("../src/server/server.ts", import.meta.url).pathname], {
+    env: {
+      ...process.env,
+      OPEN_BOT_PAGE_PORT: String(PORT2),
+      OPEN_BOT_PAGE_TOKEN: "",
+      TOTP_VAULT_DATA_DIR: `${SANDBOX}/data2`,
+      TOTP_VAULT_CONFIG: `${SANDBOX}/config2.json`,
+    },
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  process.on("exit", () => srv2.kill());
+  try {
+    const BASE2 = `http://127.0.0.1:${PORT2}`;
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      try { if ((await fetch(`${BASE2}/healthz`)).ok) break; } catch {}
+      if (Date.now() > deadline) { console.error("fail-closed scratch server did not come up"); break; }
+      await sleep(300);
+    }
+    check("healthz stays open on a tokenless server", (await fetch(`${BASE2}/healthz`)).ok);
+    check("unset token → fail closed (403)", (await fetch(`${BASE2}/api/state`)).status === 403);
+    check("fixed dev-preview credential rejected", (await fetch(`${BASE2}/api/state`, { headers: { "x-open-bot-page-token": "dev-preview" } })).status === 403);
+    check("missing header rejected even from loopback", (await fetch(`${BASE2}/api/state`)).status === 403);
+    check("wrong token on the real server rejected", (await fetch(`${BASE}/api/state`, { headers: { "x-open-bot-page-token": "wrong-token" } })).status === 403);
+    check("exact token still authorizes", (await fetch(`${BASE}/api/state`, { headers: { "x-open-bot-page-token": "uitest-token" } })).ok);
+  } finally {
+    srv2.kill();
   }
 }
 
